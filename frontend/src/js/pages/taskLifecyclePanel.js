@@ -149,7 +149,7 @@ function treeBlock(t, lc) {
     <h2><span>Tiến độ các cấp</span></h2>
     ${lc.parent ? `<div class="row"><span>Việc cấp trên:
         <button type="button" class="btn sm" data-action="open-task" data-id="${lc.parent.task_id}">${esc(lc.parent.task_code)}</button>
-        ${esc(lc.parent.title)}</span></div>` : ""}
+        ${esc(lc.parent.title)} · hạn ${formatDate(lc.parent.due_date)}</span></div>` : ""}
     ${(lc.children || []).map((c) => `<div class="row">
         <span><button type="button" class="btn sm" data-action="open-task" data-id="${c.task_id}">${esc(c.task_code)}</button>
           ${esc(c.title)} – <span class="mu">${esc(c.assignee_name)}</span></span>

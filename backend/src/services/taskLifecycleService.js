@@ -159,7 +159,7 @@ async function getLifecycle({ userId, roleId, taskId }) {
                              THEN 1 ELSE 0 END;
       SELECT t.task_id, t.status, t.assignee_id, t.assigned_by, t.accepted_at, t.submitted_at, t.returned_at,
              t.returned_by, ur.full_name AS returned_by_name, t.return_reason, t.reply_symbol, t.parent_task_id,
-             p.title AS parent_title, p.task_code AS parent_code, t.due_date,
+             p.title AS parent_title, p.task_code AS parent_code, p.due_date AS parent_due_date, t.due_date,
              CAST(CASE WHEN t.due_date < @t AND t.status IN ('NEW','IN_PROGRESS') THEN 1 ELSE 0 END AS BIT) AS is_overdue,
              dbo.fn_has_permission(@user_id, @role_id, 'F17_TASK_ASSIGN', 'G') AS can_assign,
              ISNULL(dbo.fn_setting_int('TASK_REVIEW_REQUIRED'), 1) AS review_required
@@ -213,7 +213,7 @@ async function getLifecycle({ userId, roleId, taskId }) {
     is_overdue: Boolean(row.is_overdue),
     review_required: Number(row.review_required) === 1,
     parent: row.parent_task_id
-      ? { task_id: row.parent_task_id, task_code: row.parent_code, title: row.parent_title }
+      ? { task_id: row.parent_task_id, task_code: row.parent_code, title: row.parent_title, due_date: toDate(row.parent_due_date) }
       : null,
     results,
     children: children.map((c) => ({ ...c, due_date: toDate(c.due_date) })),
