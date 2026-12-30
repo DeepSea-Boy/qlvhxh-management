@@ -716,6 +716,7 @@ BEGIN
 
     BEGIN TRY
         BEGIN TRAN;
+        EXEC dbo.sp_check_task_due_date @task_id, @proposed_date;
         INSERT INTO dbo.extension_requests (task_id, requested_by, old_due_date, proposed_due_date, reason)
         VALUES (@task_id, @user_id, @due, @proposed_date, @reason);
         SET @request_id = SCOPE_IDENTITY();
