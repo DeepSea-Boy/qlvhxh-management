@@ -943,6 +943,33 @@ BEGIN
 END;
 GO
 
+-- DR-02. Gọi trong giao dịch ghi. Khóa việc cha đến khi ghi xong để không
+-- rút ngắn hạn cha đồng thời với việc đổi hạn con (kể cả cây nhiều cấp).
+CREATE OR ALTER PROCEDURE dbo.sp_check_task_due_date
+    @task_id INT,
+    @due_date DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @parent_id INT, @parent_due DATE, @current_due DATE;
+    SELECT @parent_id = parent_task_id FROM dbo.tasks WHERE task_id = @task_id;
+    IF @parent_id IS NOT NULL
+    BEGIN
+        SELECT @parent_due = due_date FROM dbo.tasks WITH (UPDLOCK, HOLDLOCK)
+        WHERE task_id = @parent_id;
+        IF @due_date > @parent_due
+            THROW 50400, N'Hạn việc con không được sau hạn của việc cha.', 1;
+    END;
+
+    SELECT @current_due = due_date FROM dbo.tasks WITH (UPDLOCK, HOLDLOCK)
+    WHERE task_id = @task_id;
+    IF @due_date < @current_due AND EXISTS (
+        SELECT 1 FROM dbo.tasks WHERE parent_task_id = @task_id AND due_date > @due_date
+    )
+        THROW 50400, N'Hạn việc cha không được trước hạn của việc con.', 1;
+END;
+GO
+
 /* =====================================================================
    PHẦN 7. NHIỆM VỤ – TIẾN ĐỘ – GIA HẠN  (hỗ trợ 1.4.x, 2.3.x, 3.1)
    ===================================================================== */

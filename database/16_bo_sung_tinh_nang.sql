@@ -394,9 +394,11 @@ BEGIN
     SET @new_status = CASE WHEN @status = 'RETURNED' THEN 'NEW' ELSE @status END;
     BEGIN TRY
         BEGIN TRAN;
+        DECLARE @effective_due DATE = ISNULL(@new_due_date, @due);
+        EXEC dbo.sp_check_task_due_date @task_id, @effective_due;
         UPDATE dbo.tasks
         SET assignee_id = @new_assignee_id,
-            due_date = ISNULL(@new_due_date, due_date),
+            due_date = @effective_due,
             status = @new_status,
             accepted_at = CASE WHEN @new_status = 'NEW' THEN NULL ELSE accepted_at END,
             updated_at = SYSDATETIME()
@@ -756,32 +758,32 @@ BEGIN
     SELECT @role_code = role_code, @my_rank = rank_no FROM dbo.fn_user_context(@user_id, @role_id);
     IF dbo.fn_has_permission(@user_id, @role_id, 'F17_TASK_ASSIGN', 'G') = 0
         THROW 50403, N'Vai trò hiện tại không được giao việc.', 1;
-    IF @parent_task_id IS NOT NULL
-    BEGIN
-        SELECT @p_status = status, @p_assignee = assignee_id, @p_due = due_date, @p_field = field_id,
-               @p_doc = document_id, @p_assigner = assigned_by
-        FROM dbo.tasks WHERE task_id = @parent_task_id;
-        IF @p_status IS NULL THROW 50404, N'Không tìm thấy việc cha.', 1;
-        IF @p_assignee <> @user_id THROW 50403, N'Chỉ người đang thực hiện việc mới giao tiếp việc con.', 1;
-        IF @p_status NOT IN ('NEW','IN_PROGRESS') THROW 50409, N'Việc cha không còn ở trạng thái thực hiện.', 1;
-        IF @due_date > @p_due THROW 50400, N'Hạn việc con không được sau hạn của việc cha.', 1;
-        SET @field_id = ISNULL(@field_id, @p_field);
-        SET @document_id = ISNULL(@document_id, @p_doc);
-    END;
-    IF @role_code = 'PTP' AND @parent_task_id IS NULL
-       AND NOT EXISTS (SELECT 1 FROM dbo.leader_fields WHERE user_id = @user_id AND field_id = @field_id)
-        THROW 50403, N'Phó Trưởng phòng chỉ giao việc thuộc mảng phụ trách.', 1;
-    IF NOT EXISTS (SELECT 1 FROM dbo.user_roles ur JOIN dbo.roles r ON r.role_id = ur.role_id
-                   JOIN dbo.users u ON u.user_id = ur.user_id
-                   WHERE ur.user_id = @assignee_id AND u.is_active = 1 AND r.rank_no > @my_rank)
-        THROW 50400, N'Chỉ giao việc cho cán bộ cấp dưới đang hoạt động.', 1;
-    IF @due_date IS NULL OR @due_date < @today
-        THROW 50400, N'Hạn xử lý phải từ hôm nay trở đi.', 1;
-    IF LEN(LTRIM(RTRIM(ISNULL(@title, N'')))) = 0
-        THROW 50400, N'Tên nhiệm vụ không được để trống.', 1;
-
     BEGIN TRY
         BEGIN TRAN;
+        IF @parent_task_id IS NOT NULL
+        BEGIN
+            SELECT @p_status = status, @p_assignee = assignee_id, @p_due = due_date, @p_field = field_id,
+                   @p_doc = document_id, @p_assigner = assigned_by
+            FROM dbo.tasks WITH (UPDLOCK, HOLDLOCK) WHERE task_id = @parent_task_id;
+            IF @p_status IS NULL THROW 50404, N'Không tìm thấy việc cha.', 1;
+            IF @p_assignee <> @user_id THROW 50403, N'Chỉ người đang thực hiện việc mới giao tiếp việc con.', 1;
+            IF @p_status NOT IN ('NEW','IN_PROGRESS') THROW 50409, N'Việc cha không còn ở trạng thái thực hiện.', 1;
+            IF @due_date > @p_due THROW 50400, N'Hạn việc con không được sau hạn của việc cha.', 1;
+            SET @field_id = ISNULL(@field_id, @p_field);
+            SET @document_id = ISNULL(@document_id, @p_doc);
+        END;
+        IF @role_code = 'PTP' AND @parent_task_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM dbo.leader_fields WHERE user_id = @user_id AND field_id = @field_id)
+            THROW 50403, N'Phó Trưởng phòng chỉ giao việc thuộc mảng phụ trách.', 1;
+        IF NOT EXISTS (SELECT 1 FROM dbo.user_roles ur JOIN dbo.roles r ON r.role_id = ur.role_id
+                       JOIN dbo.users u ON u.user_id = ur.user_id
+                       WHERE ur.user_id = @assignee_id AND u.is_active = 1 AND r.rank_no > @my_rank)
+            THROW 50400, N'Chỉ giao việc cho cán bộ cấp dưới đang hoạt động.', 1;
+        IF @due_date IS NULL OR @due_date < @today
+            THROW 50400, N'Hạn xử lý phải từ hôm nay trở đi.', 1;
+        IF LEN(LTRIM(RTRIM(ISNULL(@title, N'')))) = 0
+            THROW 50400, N'Tên nhiệm vụ không được để trống.', 1;
+
         INSERT INTO dbo.tasks (title, description, field_id, document_id, meeting_id, parent_task_id, assigned_by, assignee_id,
                                priority, start_date, due_date, original_due_date)
         VALUES (@title, @description, @field_id, @document_id, @meeting_id, @parent_task_id, @user_id, @assignee_id,

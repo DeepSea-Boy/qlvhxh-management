@@ -1383,14 +1383,29 @@ document.addEventListener("submit", (event) => {
       return r;
     }, "Đã giao việc và gửi thông báo cho người xử lý");
   } else if (formType === "reassign-task") {
+    if (store.docBusy) return;
     const v = Object.fromEntries(new FormData(form).entries());
+    const taskId = form.dataset.id;
+    const sessionId = store.sessionId;
     void runDocAction(
-      () => reassignTask(form.dataset.id, {
+      () => reassignTask(taskId, {
         new_assignee_id: Number(v.new_assignee_id), reason: v.reason,
         new_due_date: v.new_due_date || undefined, row_ver: store.taskDetail?.rowVer,
       }),
       "Đã chuyển việc",
-    );
+    ).then(() => {
+      // runDocAction dựng lại DOM. Giữ dữ liệu để sửa hạn ngay tại biểu mẫu vừa gửi.
+      if (!store.error || store.sessionId !== sessionId) return;
+      const current = $('[data-form="reassign-task"]');
+      if (!current || current.dataset.id !== taskId) return;
+      for (const [name, value] of Object.entries(v)) current.elements.namedItem(name).value = value;
+      const alert = document.createElement("div");
+      alert.className = "err";
+      alert.setAttribute("role", "alert");
+      alert.textContent = store.error;
+      current.append(alert);
+      alert.scrollIntoView({ block: "nearest" });
+    });
   } else if (formType === "cancel-task") {
     const reason = new FormData(form).get("reason");
     if (!window.confirm("Hủy nhiệm vụ này? Thao tác không hoàn tác được.")) return;
